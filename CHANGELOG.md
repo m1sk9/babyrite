@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.11](https://github.com/m1sk9/babyrite/compare/babyrite-v2.0.10...babyrite-v2.0.11) (2026-12-03)
+
+
+### Miscellaneous
+
+* **deps:** update dependency @biomejs/biome to v2.6.10 ([#834](https://github.com/m1sk9/babyrite/issues/834)) ([3a845aa](https://github.com/m1sk9/babyrite/commit/3a845aa82601a603bddd7a1a8495152e7a8d59c5))
+* **deps:** update dependency wrangler to v4.170.0 ([#832](https://github.com/m1sk9/babyrite/issues/832)) ([bc037b6](https://github.com/m1sk9/babyrite/commit/bc037b6a538eb8462811d0aa2c28f9953f8565e7))
+* **deps:** update dependency wrangler to v4.171.0 ([#835](https://github.com/m1sk9/babyrite/issues/835)) ([31d6a5a](https://github.com/m1sk9/babyrite/commit/31d6a5a35fc697307b485f3a9445b86e484a0172))
+
 ## [2.0.10](https://github.com/m1sk9/babyrite/compare/babyrite-v2.0.9...babyrite-v2.0.10) (2026-11-29)
 
 
