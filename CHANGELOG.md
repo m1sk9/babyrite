@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.1.0](https://github.com/m1sk9/babyrite/compare/babyrite-v2.0.10...babyrite-v2.1.0) (2026-12-16)
+
+
+### Features
+
+* **discord:** skip expanding links into Spoiler Channels ([#842](https://github.com/m1sk9/babyrite/issues/842)) ([4e33a3f](https://github.com/m1sk9/babyrite/commit/4e33a3fe898bc54a837a6f6762dcadc22ba0bdd1))
+
+
+### Bug Fixes
+
+* **cache:** treat links to channels hidden from the bot as expected misses ([#851](https://github.com/m1sk9/babyrite/issues/851)) ([05a0d1a](https://github.com/m1sk9/babyrite/commit/05a0d1ab56f30a7bc9760fc4975e2467f136184f))
+* **discord:** keep spoilered attachments out of preview embeds ([#850](https://github.com/m1sk9/babyrite/issues/850)) ([2686580](https://github.com/m1sk9/babyrite/commit/26865803aa95667056643b85c7eaec6e3f3b4d04))
+
+
+### Miscellaneous
+
+* **deps:** update dependency @biomejs/biome to v2.6.10 ([#834](https://github.com/m1sk9/babyrite/issues/834)) ([3a845aa](https://github.com/m1sk9/babyrite/commit/3a845aa82601a603bddd7a1a8495152e7a8d59c5))
+* **deps:** update dependency wrangler to v4.170.0 ([#832](https://github.com/m1sk9/babyrite/issues/832)) ([bc037b6](https://github.com/m1sk9/babyrite/commit/bc037b6a538eb8462811d0aa2c28f9953f8565e7))
+* **deps:** update dependency wrangler to v4.171.0 ([#835](https://github.com/m1sk9/babyrite/issues/835)) ([31d6a5a](https://github.com/m1sk9/babyrite/commit/31d6a5a35fc697307b485f3a9445b86e484a0172))
+* **deps:** update dependency wrangler to v4.171.1 ([#838](https://github.com/m1sk9/babyrite/issues/838)) ([040b9d2](https://github.com/m1sk9/babyrite/commit/040b9d26fa19f86cbfe134a18aa160b7596125fa))
+* **deps:** update dependency wrangler to v4.172.0 ([#839](https://github.com/m1sk9/babyrite/issues/839)) ([cc9ee01](https://github.com/m1sk9/babyrite/commit/cc9ee01d6e1ac6e371dc1f04d0bfa186c46e5c3c))
+* **deps:** update dependency wrangler to v4.172.1 ([#840](https://github.com/m1sk9/babyrite/issues/840)) ([a602b93](https://github.com/m1sk9/babyrite/commit/a602b93b44c3d23902dc24ad6ca5c39be0ebeda2))
+* **deps:** update rust crate serde to v1.0.230 ([#841](https://github.com/m1sk9/babyrite/issues/841)) ([2d4135d](https://github.com/m1sk9/babyrite/commit/2d4135d9b4a2ca9b6370836850d2da4675d7a74d))
+* **deps:** update rust crate serde_json to v1.0.156 ([#836](https://github.com/m1sk9/babyrite/issues/836)) ([83b12fa](https://github.com/m1sk9/babyrite/commit/83b12fa070f27b51afe9a0ae60b754e1c85479ac))
+* **deps:** update rust crate serde_json to v1.0.157 ([#837](https://github.com/m1sk9/babyrite/issues/837)) ([7f79602](https://github.com/m1sk9/babyrite/commit/7f7960201157718f8fd053a2029dc5b733d10dae))
+* **deps:** update taiki-e/install-action digest to 796b71f ([#829](https://github.com/m1sk9/babyrite/issues/829)) ([25b7606](https://github.com/m1sk9/babyrite/commit/25b760622f51d845cf80641c904dcdc8f25ba14f))
+
 ## [2.0.10](https://github.com/m1sk9/babyrite/compare/babyrite-v2.0.9...babyrite-v2.0.10) (2026-11-29)
 
 
