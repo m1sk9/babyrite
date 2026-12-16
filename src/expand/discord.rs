@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use twilight_http::error::ErrorType;
 use twilight_model::channel::message::Embed;
 use twilight_model::channel::permission_overwrite::{PermissionOverwrite, PermissionOverwriteType};
-use twilight_model::channel::{Channel, ChannelType, Message};
+use twilight_model::channel::{Channel, ChannelFlags, ChannelType, Message};
 use twilight_model::guild::Permissions;
 use twilight_model::id::{
     Id,
@@ -129,6 +129,9 @@ pub enum PreviewError {
     /// Failed to retrieve channel information from cache.
     #[error("Failed to retrieve from cache.")]
     Cache,
+    /// The target channel is a Spoiler Channel.
+    #[error("Spoiler Channel previews are not permitted, but the channel is a Spoiler Channel.")]
+    Spoiler,
     /// The target channel is marked as NSFW.
     #[error("NSFW content previews are not permitted, but the channel is marked as NSFW.")]
     Nsfw,
@@ -166,7 +169,7 @@ impl PreviewError {
         // Matched exhaustively rather than with a `_` arm so that a new variant
         // has to declare its severity instead of silently counting as a failure.
         match self {
-            Self::CrossGuild | Self::Nsfw | Self::Permission => true,
+            Self::CrossGuild | Self::Nsfw | Self::Spoiler | Self::Permission => true,
             Self::Cache | Self::Discord(_) => false,
         }
     }
@@ -298,6 +301,24 @@ fn overwrites(channel: &Channel) -> &[PermissionOverwrite] {
 /// links are refused outright rather than judged.
 fn is_cross_guild(link: Id<GuildMarker>, source: Id<GuildMarker>) -> bool {
     link != source
+}
+
+/// Returns `true` when `channel` is a Spoiler Channel.
+fn is_spoiler_channel(channel: &Channel) -> bool {
+    channel
+        .flags
+        .is_some_and(|flags| flags.contains(ChannelFlags::IS_SPOILER_CHANNEL))
+}
+
+/// Returns `true` when expanding a link into `target` would show Spoiler
+/// Channel content outside that channel.
+///
+/// `inherited` is `target` resolved by [`permission_channel`]: a thread is
+/// checked against its parent as well, since it is the parent that members opt
+/// in to. A link back into the source channel (`same_channel`) is allowed, as
+/// the reply stays where its readers already opted in.
+fn reveals_spoiler(target: &Channel, inherited: &Channel, same_channel: bool) -> bool {
+    !same_channel && (is_spoiler_channel(target) || is_spoiler_channel(inherited))
 }
 
 /// Returns `true` when the readers of a channel of `kind` cannot be evaluated.
@@ -778,7 +799,8 @@ impl Preview {
     ///
     /// Every rule deciding whether a link may be expanded lives here. In order,
     /// the link must point into `guild_id` — the guild of `source_channel` —
-    /// and the linked channel must not be NSFW, must not be a DM or a private
+    /// and the linked channel must not be NSFW, must not be a Spoiler Channel
+    /// other than `source_channel`, must not be a DM or a private
     /// thread other than `source_channel`, and must be readable by everyone who
     /// can view `source_channel`. The expanded content is posted as a single
     /// message that all members of `source_channel` can read, so the linked channel must be at least as
@@ -836,6 +858,11 @@ impl Preview {
         if age_gate.nsfw.unwrap_or(false) {
             tracing::debug!("rejected: target channel is NSFW");
             return Err(PreviewError::Nsfw);
+        }
+
+        if reveals_spoiler(&channel, &age_gate, channel.id == source_channel.id) {
+            tracing::debug!("rejected: target channel is a Spoiler Channel");
+            return Err(PreviewError::Spoiler);
         }
 
         check_visibility(&channel, &age_gate, source_channel, guild_id, ctx).await?;
@@ -1048,6 +1075,7 @@ mod tests {
         // Expected outcomes of the visibility policy: logged at debug.
         assert!(PreviewError::CrossGuild.is_policy_rejection());
         assert!(PreviewError::Nsfw.is_policy_rejection());
+        assert!(PreviewError::Spoiler.is_policy_rejection());
         assert!(PreviewError::Permission.is_policy_rejection());
         // Genuine failures: logged at error.
         assert!(!PreviewError::Cache.is_policy_rejection());
@@ -1705,6 +1733,50 @@ mod tests {
     #[test]
     fn an_author_without_an_avatar_has_no_avatar_url() {
         assert_eq!(avatar_url(&message_with(None).author), None);
+    }
+
+    fn channel_with_flags(id: u64, flags: u64) -> Channel {
+        serde_json::from_value(serde_json::json!({
+            "id": id.to_string(),
+            "type": 0,
+            "flags": flags,
+        }))
+        .unwrap()
+    }
+
+    const SPOILER: u64 = 1 << 21;
+
+    #[test]
+    fn spoiler_channel_is_detected_from_its_flags() {
+        assert!(is_spoiler_channel(&channel_with_flags(2, SPOILER)));
+        assert!(is_spoiler_channel(&channel_with_flags(2, SPOILER | 1 << 1)));
+        assert!(!is_spoiler_channel(&channel_with_flags(2, 1 << 1)));
+        assert!(!is_spoiler_channel(&channel_named(Some("general"))));
+    }
+
+    #[test]
+    fn spoiler_channel_is_not_expanded_into_another_channel() {
+        let spoiler = channel_with_flags(2, SPOILER);
+        assert!(reveals_spoiler(&spoiler, &spoiler, false));
+    }
+
+    #[test]
+    fn thread_under_spoiler_channel_is_not_expanded_into_another_channel() {
+        let thread = channel_with_flags(3, 0);
+        let parent = channel_with_flags(2, SPOILER);
+        assert!(reveals_spoiler(&thread, &parent, false));
+    }
+
+    #[test]
+    fn spoiler_channel_quoted_from_within_is_expanded() {
+        let spoiler = channel_with_flags(2, SPOILER);
+        assert!(!reveals_spoiler(&spoiler, &spoiler, true));
+    }
+
+    #[test]
+    fn ordinary_channel_is_expanded() {
+        let channel = channel_with_flags(2, 0);
+        assert!(!reveals_spoiler(&channel, &channel, false));
     }
 
     #[test]
