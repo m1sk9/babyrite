@@ -1,9 +1,10 @@
 //! Cache module for guild channels.
 //!
 //! This module provides caching functionality for guild channels and roles using moka cache.
-//! It includes three caches:
+//! It includes four caches:
 //! - [`GUILD_CHANNEL_LIST_CACHE`]: Caches the list of channels for each guild.
 //! - [`GUILD_CHANNEL_CACHE`]: Caches individual guild channels.
+//! - [`MISSING_CHANNEL_CACHE`]: Remembers channels that could not be found in a guild.
 //! - [`GUILD_ROLE_CACHE`]: Caches the permissions of each role in a guild.
 //!
 //! The [`CacheArgs`] struct is used to retrieve channels from the cache or fetch them from the API if not found.
@@ -21,6 +22,18 @@ use twilight_model::id::{
     marker::{ChannelMarker, GuildMarker, RoleMarker},
 };
 
+/// Why a guild channel could not be resolved.
+#[derive(thiserror::Error, Debug)]
+pub enum ChannelLookupError {
+    /// The channel is not in the guild as the bot sees it: it is hidden from the
+    /// bot, has been deleted, belongs to another guild or never existed.
+    #[error("Channel not found in guild")]
+    NotFound,
+    /// The lookup itself failed, e.g. a request to Discord.
+    #[error(transparent)]
+    Other(#[from] anyhow::Error),
+}
+
 /// Arguments for cache operations.
 pub struct CacheArgs {
     /// The ID of the guild.
@@ -29,7 +42,7 @@ pub struct CacheArgs {
     pub channel_id: Id<ChannelMarker>,
 }
 
-/// Builds a cache with the shared tuning for every cache in this module:
+/// Builds a cache with the shared tuning for the caches holding Discord data:
 /// 500 entries, TTL 1 hour, TTI 1 hour.
 ///
 /// The time-to-live is not just a memory bound: a cached [`Channel`] carries
@@ -52,6 +65,9 @@ where
 
 /// Every channel of a guild, by ID.
 pub type ChannelMap = HashMap<Id<ChannelMarker>, Channel>;
+
+/// A channel as looked up within a specific guild.
+pub type GuildChannelKey = (Id<GuildMarker>, Id<ChannelMarker>);
 
 /// The base permissions of every role in a guild, by ID.
 pub type RolePermissions = HashMap<Id<RoleMarker>, Permissions>;
@@ -111,6 +127,25 @@ fn advance_channel_generation(guild_id: Id<GuildMarker>) {
         .or_default() += 1;
 }
 
+/// Channels that were found neither in their guild's channel list nor among its
+/// active threads, keyed by guild and channel.
+///
+/// Discord omits channels the bot cannot view from the guild channel list, so a
+/// link into one is an expected miss. Without this, every such link would repeat
+/// the active threads request that confirmed the miss.
+///
+/// Entries carry the guild's generation like the channel caches do, so any
+/// reported channel change in the guild — `CHANNEL_UPDATE` granting the bot
+/// access, or a new thread — makes them stale. The short TTL bounds what no event
+/// reports, such as the bot gaining access through one of its roles.
+pub static MISSING_CHANNEL_CACHE: LazyLock<Cache<GuildChannelKey, Stamped<()>>> =
+    LazyLock::new(|| {
+        CacheBuilder::new(500)
+            .name("missing_channel_cache")
+            .time_to_live(std::time::Duration::from_secs(300))
+            .build()
+    });
+
 /// Cache for role permissions, mapping guild IDs to each role's base permissions.
 pub static GUILD_ROLE_CACHE: LazyLock<Cache<Id<GuildMarker>, RolePermissions>> =
     LazyLock::new(|| bounded_cache("guild_role_cache"));
@@ -139,6 +174,9 @@ pub async fn invalidate_channel(guild_id: Id<GuildMarker>, channel_id: Id<Channe
     advance_channel_generation(guild_id);
     GUILD_CHANNEL_CACHE.invalidate(&channel_id).await;
     GUILD_CHANNEL_LIST_CACHE.invalidate(&guild_id).await;
+    MISSING_CHANNEL_CACHE
+        .invalidate(&(guild_id, channel_id))
+        .await;
     tracing::debug!(%guild_id, %channel_id, "invalidated channel caches");
 }
 
@@ -195,13 +233,17 @@ impl CacheArgs {
     ///
     /// The lookup order is:
     /// 1. Individual channel cache
-    /// 2. Guild channel list cache
-    /// 3. Discord API (with cache update)
+    /// 2. Guild channel list (cached, or fetched from the Discord API)
+    /// 3. A recorded miss in [`MISSING_CHANNEL_CACHE`]
+    /// 4. The guild's active threads, fetched from the Discord API
+    ///
+    /// A channel found in none of these is [`ChannelLookupError::NotFound`], and
+    /// the miss is recorded so the next lookup stops at step 3.
     #[tracing::instrument(
         skip(self, http),
         fields(guild_id = %self.guild_id, channel_id = %self.channel_id)
     )]
-    pub async fn get(&self, http: &Client) -> anyhow::Result<Channel> {
+    pub async fn get(&self, http: &Client) -> Result<Channel, ChannelLookupError> {
         if let Some(channel) = self.cached().await? {
             tracing::debug!("channel cache hit");
             return Ok(channel);
@@ -213,6 +255,10 @@ impl CacheArgs {
         let channel = match channel_list.value.get(&self.channel_id).cloned() {
             Some(c) => c,
             None => {
+                if self.known_missing().await {
+                    tracing::debug!("channel recorded as missing from guild");
+                    return Err(ChannelLookupError::NotFound);
+                }
                 // Not in the channel list — it may be an active thread,
                 // which is not returned by the guild channels endpoint.
                 tracing::debug!("channel not in list, searching active threads");
@@ -223,14 +269,14 @@ impl CacheArgs {
                     .model()
                     .await
                     .context("Failed to get active threads")?;
-                data.threads
-                    .iter()
-                    .find(|t| t.id == self.channel_id)
-                    .cloned()
-                    .ok_or_else(|| {
+                match data.threads.into_iter().find(|t| t.id == self.channel_id) {
+                    Some(thread) => thread,
+                    None => {
                         tracing::debug!("channel not found in guild or active threads");
-                        anyhow::anyhow!("Channel not found in cache")
-                    })?
+                        self.record_missing(channel_list.generation).await;
+                        return Err(ChannelLookupError::NotFound);
+                    }
+                }
             }
         };
 
@@ -252,7 +298,7 @@ impl CacheArgs {
 
     /// Returns the cached channel, or `None` when nothing is cached for it or
     /// what is cached was read before the latest channel change in the guild.
-    async fn cached(&self) -> anyhow::Result<Option<Channel>> {
+    async fn cached(&self) -> Result<Option<Channel>, ChannelLookupError> {
         let Some(cached) = GUILD_CHANNEL_CACHE.get(&self.channel_id).await else {
             return Ok(None);
         };
@@ -266,13 +312,39 @@ impl CacheArgs {
                 cached_guild_id = ?cached.value.guild_id,
                 "channel cache hit belongs to another guild"
             );
-            anyhow::bail!("Channel does not belong to the requested guild");
+            return Err(ChannelLookupError::NotFound);
         }
         if !cached.is_current(self.guild_id) {
             tracing::debug!("cached channel predates a reported channel change");
             return Ok(None);
         }
         Ok(Some(cached.value))
+    }
+
+    /// Returns `true` when this channel was recorded as missing from the guild
+    /// and no channel change in the guild has been reported since.
+    async fn known_missing(&self) -> bool {
+        MISSING_CHANNEL_CACHE
+            .get(&(self.guild_id, self.channel_id))
+            .await
+            .is_some_and(|miss| miss.is_current(self.guild_id))
+    }
+
+    /// Records this channel as missing from the guild.
+    ///
+    /// Why `generation` is passed in rather than read now: the miss is no newer
+    /// than the channel list that lacked the channel, and a change reported since
+    /// that list was read must leave the record stale.
+    async fn record_missing(&self, generation: u64) {
+        MISSING_CHANNEL_CACHE
+            .insert(
+                (self.guild_id, self.channel_id),
+                Stamped {
+                    generation,
+                    value: (),
+                },
+            )
+            .await;
     }
 
     /// Returns the guild's channel list from cache, or from the Discord API when
@@ -471,6 +543,90 @@ mod tests {
         invalidate_channel(target, Id::new(972)).await;
 
         assert!(bystander_list.is_current(bystander));
+    }
+
+    #[tokio::test]
+    async fn recorded_miss_is_known_until_a_channel_change_in_the_guild() {
+        let lookup = CacheArgs {
+            guild_id: Id::new(980),
+            channel_id: Id::new(981),
+        };
+        assert!(!lookup.known_missing().await);
+
+        lookup
+            .record_missing(channel_generation(lookup.guild_id))
+            .await;
+        assert!(lookup.known_missing().await);
+
+        // Any change in the guild may be the bot gaining access to the channel.
+        invalidate_channel(lookup.guild_id, Id::new(982)).await;
+        assert!(!lookup.known_missing().await);
+    }
+
+    #[tokio::test]
+    async fn miss_against_a_list_read_before_invalidation_is_not_known() {
+        let lookup = CacheArgs {
+            guild_id: Id::new(985),
+            channel_id: Id::new(986),
+        };
+        let list_generation = channel_generation(lookup.guild_id);
+
+        invalidate_channel(lookup.guild_id, lookup.channel_id).await;
+        // The active threads request confirming the miss finishes afterwards.
+        lookup.record_missing(list_generation).await;
+
+        assert!(!lookup.known_missing().await);
+    }
+
+    #[tokio::test]
+    async fn invalidating_drops_the_recorded_miss() {
+        let guild = Id::new(990);
+        let channel = Id::new(991);
+        let lookup = CacheArgs {
+            guild_id: guild,
+            channel_id: channel,
+        };
+        lookup.record_missing(channel_generation(guild)).await;
+
+        invalidate_channel(guild, channel).await;
+
+        assert!(MISSING_CHANNEL_CACHE.get(&(guild, channel)).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn recorded_miss_is_scoped_to_its_guild() {
+        let channel = Id::new(996);
+        let missing_from = CacheArgs {
+            guild_id: Id::new(995),
+            channel_id: channel,
+        };
+        missing_from
+            .record_missing(channel_generation(missing_from.guild_id))
+            .await;
+
+        let other_guild = CacheArgs {
+            guild_id: Id::new(997),
+            channel_id: channel,
+        };
+        assert!(!other_guild.known_missing().await);
+    }
+
+    #[tokio::test]
+    async fn cached_channel_of_another_guild_is_not_found() {
+        let owner = Id::new(1000);
+        let channel = Id::new(1001);
+        GUILD_CHANNEL_CACHE
+            .insert(channel, read_now(owner, channel_in(owner)))
+            .await;
+
+        let lookup = CacheArgs {
+            guild_id: Id::new(1002),
+            channel_id: channel,
+        };
+        assert!(matches!(
+            lookup.cached().await,
+            Err(ChannelLookupError::NotFound)
+        ));
     }
 
     #[test]

@@ -26,7 +26,7 @@ use twilight_util::builder::embed::{
 };
 
 use super::{ExpandContext, ExpandError, ExpandedContent, LinkExpander};
-use crate::cache::{CacheArgs, RolePermissions};
+use crate::cache::{CacheArgs, ChannelLookupError, RolePermissions};
 use crate::config::BabyriteConfig;
 use crate::context::BotContext;
 
@@ -128,6 +128,12 @@ pub enum PreviewError {
     /// The link points into a guild other than the one it was posted in.
     #[error("The link points to another guild, which cannot be expanded.")]
     CrossGuild,
+    /// The linked channel is not in the guild as the bot sees it.
+    ///
+    /// Discord hides channels the bot cannot view, so this is what a link into
+    /// one looks like, just as a link into a deleted channel or a bogus id does.
+    #[error("The channel is not in the guild or is hidden from the bot.")]
+    NotFound,
     /// Failed to retrieve channel information from cache.
     #[error("Failed to retrieve from cache.")]
     Cache,
@@ -145,6 +151,15 @@ pub enum PreviewError {
     // private, so a concrete variant could not be built in tests.
     #[error("Failed to fetch the linked message: {0}")]
     Discord(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl From<ChannelLookupError> for PreviewError {
+    fn from(e: ChannelLookupError) -> Self {
+        match e {
+            ChannelLookupError::NotFound => Self::NotFound,
+            ChannelLookupError::Other(_) => Self::Cache,
+        }
+    }
 }
 
 impl From<twilight_http::Error> for PreviewError {
@@ -171,7 +186,9 @@ impl PreviewError {
         // Matched exhaustively rather than with a `_` arm so that a new variant
         // has to declare its severity instead of silently counting as a failure.
         match self {
-            Self::CrossGuild | Self::Nsfw | Self::Spoiler | Self::Permission => true,
+            Self::CrossGuild | Self::NotFound | Self::Nsfw | Self::Spoiler | Self::Permission => {
+                true
+            }
             Self::Cache | Self::Discord(_) => false,
         }
     }
@@ -703,13 +720,12 @@ async fn permission_channel(
     }
 
     let parent_id = channel.parent_id.ok_or(PreviewError::Permission)?;
-    CacheArgs {
+    Ok(CacheArgs {
         guild_id,
         channel_id: parent_id,
     }
     .get(&ctx.http)
-    .await
-    .map_err(|_| PreviewError::Cache)
+    .await?)
 }
 
 /// Most members [`check_visibility`] looks up for a single link.
@@ -756,6 +772,8 @@ async fn member_roles(
 ///
 /// - Links into another guild, refused by [`Preview::get`] before this runs:
 ///   roles and overwrites are guild-local, and the bot may not be in that guild.
+/// - Channels hidden from the bot, refused by [`Preview::get`] before this runs:
+///   Discord does not return them, so there are no overwrites to judge.
 /// - Private threads (and DMs), unless quoted from within the same private
 ///   thread (see [`has_unlisted_readers`]).
 /// - Overwrites of a kind this library does not know.
@@ -846,6 +864,11 @@ impl Preview {
     /// cannot be judged at all, and resolving it would spend rate limit on a
     /// guild the bot may not even be in.
     ///
+    /// A linked channel the bot cannot resolve is refused as
+    /// [`PreviewError::NotFound`]. Discord omits channels the bot cannot view
+    /// from what it returns, so links into them end here rather than in the
+    /// visibility check, which only ever sees channels the bot can read.
+    ///
     /// A link back into `source_channel` is not exempt: its readers may lack
     /// `READ_MESSAGE_HISTORY` there, and the reply would show them an older
     /// message.
@@ -877,10 +900,7 @@ impl Preview {
             channel_id: args.channel_id,
         };
 
-        let channel = caches
-            .get(&ctx.http)
-            .await
-            .map_err(|_| PreviewError::Cache)?;
+        let channel = caches.get(&ctx.http).await?;
         tracing::debug!(kind = ?channel.kind, nsfw = ?channel.nsfw, "resolved target channel");
 
         // Judged on the parent for threads, not on `channel.nsfw` directly:
@@ -1104,9 +1124,24 @@ mod tests {
     }
 
     #[test]
+    fn channel_lookup_errors_map_to_their_severity() {
+        // A channel hidden from the bot, deleted or bogus is expected.
+        assert!(matches!(
+            PreviewError::from(ChannelLookupError::NotFound),
+            PreviewError::NotFound
+        ));
+        // A failed request is not.
+        assert!(matches!(
+            PreviewError::from(ChannelLookupError::Other(anyhow::anyhow!("boom"))),
+            PreviewError::Cache
+        ));
+    }
+
+    #[test]
     fn only_visibility_rejections_count_as_policy() {
         // Expected outcomes of the visibility policy: logged at debug.
         assert!(PreviewError::CrossGuild.is_policy_rejection());
+        assert!(PreviewError::NotFound.is_policy_rejection());
         assert!(PreviewError::Nsfw.is_policy_rejection());
         assert!(PreviewError::Spoiler.is_policy_rejection());
         assert!(PreviewError::Permission.is_policy_rejection());
