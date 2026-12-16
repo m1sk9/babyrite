@@ -12,7 +12,9 @@ use std::sync::LazyLock;
 use twilight_http::error::ErrorType;
 use twilight_model::channel::message::Embed;
 use twilight_model::channel::permission_overwrite::{PermissionOverwrite, PermissionOverwriteType};
-use twilight_model::channel::{Channel, ChannelFlags, ChannelType, Message};
+use twilight_model::channel::{
+    Attachment, AttachmentFlags, Channel, ChannelFlags, ChannelType, Message,
+};
 use twilight_model::guild::Permissions;
 use twilight_model::id::{
     Id,
@@ -244,9 +246,7 @@ fn preview_embed(message: &Message, channel: &Channel) -> Embed {
         embed = embed.footer(EmbedFooterBuilder::new(name.clone()));
     }
 
-    if let Some(source) = message
-        .attachments
-        .first()
+    if let Some(source) = preview_image(&message.attachments)
         .and_then(|attachment| ImageSource::url(attachment.url.clone()).ok())
     {
         embed = embed.image(source);
@@ -254,6 +254,39 @@ fn preview_embed(message: &Message, channel: &Channel) -> Embed {
 
     embed.build()
 }
+
+/// Returns the first attachment that may be shown as the preview image.
+///
+/// Spoilered attachments are never chosen: an embed image cannot be spoilered,
+/// so showing one would reveal what its author hid.
+fn preview_image(attachments: &[Attachment]) -> Option<&Attachment> {
+    attachments
+        .iter()
+        .find(|attachment| is_image(attachment) && !is_spoiler(attachment))
+}
+
+fn is_image(attachment: &Attachment) -> bool {
+    attachment
+        .content_type
+        .as_deref()
+        .is_some_and(|content_type| content_type.starts_with("image/"))
+}
+
+/// Returns `true` if `attachment` is spoilered.
+///
+/// Both markers are checked because Discord still honours the legacy `SPOILER_`
+/// filename prefix, yet not every spoiler carries it.
+fn is_spoiler(attachment: &Attachment) -> bool {
+    attachment
+        .flags
+        .is_some_and(|flags| flags.contains(AttachmentFlags::IS_SPOILER))
+        || attachment
+            .filename
+            .get(..SPOILER_PREFIX.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(SPOILER_PREFIX))
+}
+
+const SPOILER_PREFIX: &str = "SPOILER_";
 
 /// Returns the CDN URL of `user`'s avatar, or `None` when they have none.
 fn avatar_url(user: &User) -> Option<String> {
@@ -1676,27 +1709,33 @@ mod tests {
         serde_json::json!({
             "id": "4",
             "filename": "image.png",
+            "content_type": "image/png",
             "proxy_url": url,
             "size": 1,
             "url": url,
         })
     }
 
+    fn attachments(values: serde_json::Value) -> Vec<Attachment> {
+        serde_json::from_value(values).unwrap()
+    }
+
+    fn chosen_url(attachments: &[Attachment]) -> Option<&str> {
+        preview_image(attachments).map(|attachment| attachment.url.as_str())
+    }
+
+    const FIRST: &str = "https://cdn.discordapp.com/attachments/1/2/first.png";
+    const SECOND: &str = "https://cdn.discordapp.com/attachments/1/2/second.png";
+
     #[test]
-    fn the_first_attachment_becomes_the_embed_image() {
+    fn the_first_image_attachment_becomes_the_embed_image() {
         let mut message = message_with(None);
-        message.attachments = serde_json::from_value(serde_json::json!([
-            attachment("https://cdn.discordapp.com/attachments/1/2/first.png"),
-            attachment("https://cdn.discordapp.com/attachments/1/2/second.png"),
-        ]))
-        .unwrap();
+        message.attachments =
+            attachments(serde_json::json!([attachment(FIRST), attachment(SECOND)]));
 
         let embed = preview_embed(&message, &channel_named(Some("general")));
 
-        assert_eq!(
-            embed.image.map(|image| image.url),
-            Some("https://cdn.discordapp.com/attachments/1/2/first.png".to_string())
-        );
+        assert_eq!(embed.image.map(|image| image.url).as_deref(), Some(FIRST));
     }
 
     #[test]
@@ -1704,6 +1743,81 @@ mod tests {
         let embed = preview_embed(&message_with(None), &channel_named(Some("general")));
 
         assert!(embed.image.is_none());
+    }
+
+    #[test]
+    fn a_message_whose_only_image_is_spoilered_gets_no_embed_image() {
+        let mut spoiler = attachment(FIRST);
+        spoiler["flags"] = serde_json::json!(AttachmentFlags::IS_SPOILER.bits());
+        let mut message = message_with(None);
+        message.attachments = attachments(serde_json::json!([spoiler]));
+
+        let embed = preview_embed(&message, &channel_named(Some("general")));
+
+        assert!(embed.image.is_none());
+    }
+
+    #[test]
+    fn an_attachment_flagged_as_spoiler_is_skipped() {
+        let mut spoiler = attachment(FIRST);
+        spoiler["flags"] = serde_json::json!(AttachmentFlags::IS_SPOILER.bits());
+
+        assert_eq!(
+            chosen_url(&attachments(serde_json::json!([
+                spoiler,
+                attachment(SECOND)
+            ]))),
+            Some(SECOND)
+        );
+    }
+
+    #[test]
+    fn an_attachment_named_with_the_spoiler_prefix_is_skipped_without_the_flag() {
+        let mut upper = attachment(FIRST);
+        upper["filename"] = serde_json::json!("SPOILER_image.png");
+        let mut lower = attachment(FIRST);
+        lower["filename"] = serde_json::json!("spoiler_image.png");
+
+        assert_eq!(chosen_url(&attachments(serde_json::json!([upper]))), None);
+        assert_eq!(chosen_url(&attachments(serde_json::json!([lower]))), None);
+    }
+
+    #[test]
+    fn other_flags_do_not_mark_an_attachment_as_spoiler() {
+        let mut animated = attachment(FIRST);
+        animated["flags"] = serde_json::json!(AttachmentFlags::IS_ANIMATED.bits());
+
+        assert_eq!(
+            chosen_url(&attachments(serde_json::json!([animated]))),
+            Some(FIRST)
+        );
+    }
+
+    #[test]
+    fn a_non_image_attachment_is_skipped_for_a_later_image() {
+        let mut document = attachment(FIRST);
+        document["content_type"] = serde_json::json!("application/pdf");
+
+        assert_eq!(
+            chosen_url(&attachments(serde_json::json!([
+                document,
+                attachment(SECOND)
+            ]))),
+            Some(SECOND)
+        );
+    }
+
+    #[test]
+    fn an_attachment_without_a_content_type_is_skipped() {
+        let mut unknown = attachment(FIRST);
+        unknown.as_object_mut().unwrap().remove("content_type");
+
+        assert_eq!(chosen_url(&attachments(serde_json::json!([unknown]))), None);
+    }
+
+    #[test]
+    fn no_attachments_yield_no_preview_image() {
+        assert_eq!(chosen_url(&[]), None);
     }
 
     #[test]
