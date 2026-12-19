@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.1](https://github.com/m1sk9/babyrite/compare/babyrite-v2.1.0...babyrite-v2.1.1) (2026-12-19)
+
+
+### Miscellaneous
+
+* **deps:** update dependency @biomejs/biome to v2.6.11 ([#856](https://github.com/m1sk9/babyrite/issues/856)) ([b0ea142](https://github.com/m1sk9/babyrite/commit/b0ea142d6970348ac6948dfe8d642db21adabffb))
+* **deps:** update dependency wrangler to v4.173.1 ([#853](https://github.com/m1sk9/babyrite/issues/853)) ([d07ba4c](https://github.com/m1sk9/babyrite/commit/d07ba4caf6de5cf42e97cb3a458e95abd4f03090))
+* **deps:** update rust crate tokio to v1.54.2 ([#855](https://github.com/m1sk9/babyrite/issues/855)) ([fc64fd6](https://github.com/m1sk9/babyrite/commit/fc64fd6d10c74f37039da2a3308b9bf7007b3eef))
+
 ## [2.1.0](https://github.com/m1sk9/babyrite/compare/babyrite-v2.0.10...babyrite-v2.1.0) (2026-12-16)
 
 
