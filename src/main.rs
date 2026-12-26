@@ -33,6 +33,7 @@ use twilight_model::gateway::{
 /// Everything else is skipped before deserialization, which matters most for
 /// the large guild payloads; `GUILD_CREATE` is kept only to invalidate roles.
 const WANTED_EVENTS: EventTypeFlags = EventTypeFlags::READY
+    .union(EventTypeFlags::RESUMED)
     .union(EventTypeFlags::MESSAGE_CREATE)
     .union(EventTypeFlags::CHANNEL_CREATE)
     .union(EventTypeFlags::CHANNEL_UPDATE)
