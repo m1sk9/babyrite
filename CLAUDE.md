@@ -20,12 +20,13 @@ cargo llvm-cov --all-features --workspace      # Code coverage
 
 The bot listens for Discord messages containing links and expands them into embeds or code blocks.
 
-**Entry flow:** `main.rs` → loads config → initializes logging → starts a twilight `Shard` → spawns `event::handle` per gateway event → `event.rs` handles messages → `reply.rs` builds the outgoing messages
+**Entry flow:** `main.rs` → loads config → initializes logging → starts a twilight `Shard` → `gateway::next_event` yields events → spawns `event::handle` per gateway event → `event.rs` handles messages → `reply.rs` builds the outgoing messages
 
 **Key modules:**
 
 - **`config.rs`** — Singleton config via `OnceLock`. Loads from TOML file (`CONFIG_FILE_PATH` env var) or defaults. `EnvConfig` handles env vars (`DISCORD_API_TOKEN`).
 - **`context.rs`** — `BotContext` (twilight HTTP client + reqwest client for GitHub), shared as `Arc<BotContext>` with every event task.
+- **`gateway.rs`** — `next_event()` wraps the shard's `next_event` with `STALL_TIMEOUT` (300 s). A shard that has no active session and yields nothing for that long is `Stalled`, and `main` exits non-zero so that the supervisor restarts it. Failed connection attempts count as progress. Tested against a fake `Connection` with tokio's paused clock.
 - **`event.rs`** — `handle()` dispatches each gateway event. Filters bot/non-guild messages, parses up to 3 Discord links and 3 GitHub permalinks per message, sends expanded content as replies.
 - **`cache.rs`** — `moka::future::Cache` instances for guild channel lists, individual channels and role permissions (`GUILD_ROLE_CACHE`, fetched via `GET /guilds/{id}/roles`) (500 entries, 1h TTL, 1h TTI). Lookup cascade: channel cache → guild list → recorded miss (`MISSING_CHANNEL_CACHE`, 5 min TTL, generation-stamped) → active threads. A channel found nowhere — hidden from the bot by Discord's channel obfuscation, deleted, or bogus — is `ChannelLookupError::NotFound`, which `Preview::get` reports as the policy rejection `PreviewError::NotFound` (logged at `debug`). `invalidate_channel()` drops the channel caches (and the recorded miss) on channel/thread gateway events and `invalidate_guild_roles()` drops the role cache on ROLE_* and GUILD_CREATE, since cached overwrites and role permissions feed the visibility policy.
 - **`expand.rs`** — `ExpandedContent` enum: `Embed` (a twilight `Embed`) for Discord previews, `CodeBlock` for GitHub files. `ExpandError` unifies error types.
