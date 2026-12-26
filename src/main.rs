@@ -12,6 +12,7 @@ mod config;
 mod context;
 mod event;
 mod expand;
+mod gateway;
 mod reply;
 mod utils;
 
@@ -22,7 +23,7 @@ use crate::{
 use std::sync::Arc;
 use std::time::Duration;
 use tracing_subscriber::EnvFilter;
-use twilight_gateway::{ConfigBuilder, EventTypeFlags, Intents, Shard, ShardId, StreamExt as _};
+use twilight_gateway::{ConfigBuilder, EventTypeFlags, Intents, Shard, ShardId};
 use twilight_model::gateway::{
     payload::outgoing::update_presence::UpdatePresencePayload,
     presence::{Activity, ActivityType, MinimalActivity, Status},
@@ -33,6 +34,7 @@ use twilight_model::gateway::{
 /// Everything else is skipped before deserialization, which matters most for
 /// the large guild payloads; `GUILD_CREATE` is kept only to invalidate roles.
 const WANTED_EVENTS: EventTypeFlags = EventTypeFlags::READY
+    .union(EventTypeFlags::RESUMED)
     .union(EventTypeFlags::MESSAGE_CREATE)
     .union(EventTypeFlags::CHANNEL_CREATE)
     .union(EventTypeFlags::CHANNEL_UPDATE)
@@ -92,7 +94,16 @@ async fn main() -> anyhow::Result<()> {
         .build();
     let mut shard = Shard::with_config(ShardId::ONE, shard_config);
 
-    while let Some(item) = shard.next_event(WANTED_EVENTS).await {
+    while let Some(item) = gateway::next_event(&mut shard, WANTED_EVENTS)
+        .await
+        .inspect_err(|stalled| {
+            tracing::error!(
+                state = ?stalled.state,
+                timeout = ?gateway::STALL_TIMEOUT,
+                "gateway connection stalled; exiting"
+            );
+        })?
+    {
         match item {
             Ok(event) => {
                 tokio::spawn(event::handle(Arc::clone(&ctx), event));
