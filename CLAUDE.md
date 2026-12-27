@@ -20,12 +20,13 @@ cargo llvm-cov --all-features --workspace      # Code coverage
 
 The bot listens for Discord messages containing links and expands them into embeds or code blocks.
 
-**Entry flow:** `main.rs` → loads config → initializes logging → starts a twilight `Shard` → spawns `event::handle` per gateway event → `event.rs` handles messages → `reply.rs` builds the outgoing messages
+**Entry flow:** `main.rs` → loads config → initializes logging → starts a twilight `Shard` → `Gateway::next_event` yields events → spawns `event::handle` per gateway event → `event.rs` handles messages → `reply.rs` builds the outgoing messages
 
 **Key modules:**
 
 - **`config.rs`** — Singleton config via `OnceLock`. Loads from TOML file (`CONFIG_FILE_PATH` env var) or defaults. `EnvConfig` handles env vars (`DISCORD_API_TOKEN`).
 - **`context.rs`** — `BotContext` (twilight HTTP client + reqwest client for GitHub), shared as `Arc<BotContext>` with every event task.
+- **`gateway.rs`** — `Gateway` wraps the shard. A shard without an active session that yields nothing for `STALL_TIMEOUT` (300 s) has stalled; since a session can be lost without an item, detection takes 300–600 s. `Gateway` then replaces the shard inside the process: the first replacement resumes the session, later ones start a new one. The replacement shares the identify queue, which is what keeps the bot below Discord's daily IDENTIFY limit, so do not turn this into a process restart. Only a fatal close ends the process.
 - **`event.rs`** — `handle()` dispatches each gateway event. Filters bot/non-guild messages, parses up to 3 Discord links and 3 GitHub permalinks per message, sends expanded content as replies.
 - **`cache.rs`** — `moka::future::Cache` instances for guild channel lists, individual channels and role permissions (`GUILD_ROLE_CACHE`, fetched via `GET /guilds/{id}/roles`) (500 entries, 1h TTL, 1h TTI). Lookup cascade: channel cache → guild list → recorded miss (`MISSING_CHANNEL_CACHE`, 5 min TTL, generation-stamped) → active threads. A channel found nowhere — hidden from the bot by Discord's channel obfuscation, deleted, or bogus — is `ChannelLookupError::NotFound`, which `Preview::get` reports as the policy rejection `PreviewError::NotFound` (logged at `debug`). `invalidate_channel()` drops the channel caches (and the recorded miss) on channel/thread gateway events and `invalidate_guild_roles()` drops the role cache on ROLE_* and GUILD_CREATE, since cached overwrites and role permissions feed the visibility policy.
 - **`expand.rs`** — `ExpandedContent` enum: `Embed` (a twilight `Embed`) for Discord previews, `CodeBlock` for GitHub files. `ExpandError` unifies error types.
@@ -40,7 +41,7 @@ The bot listens for Discord messages containing links and expands them into embe
 - **Statics:** `OnceLock` for config, `LazyLock` for compiled regexes and moka caches. Runtime clients live in `Arc<BotContext>`, not statics.
 - **Lint enforcement:** `#![deny(clippy::all)]` in `main.rs`.
 - **Logging:** `tracing` macros (`info!`, `error!`, `debug!`). JSON or compact format based on config.
-- **Testing:** Unit tests in `#[cfg(test)]` modules within each source file. No integration tests. Tests use pure data structures without mocking; twilight models without `Default` (`Channel`, `Message`) are built from JSON via `serde_json` (dev-dependency).
+- **Testing:** Unit tests in `#[cfg(test)]` modules within each source file. No integration tests. Tests use pure data structures without mocking; twilight models without `Default` (`Channel`, `Message`) are built from JSON via `serde_json` (dev-dependency). The exception is `gateway.rs`, which uses a fake `Connection` with tokio's paused clock, and a real `Shard` against a server on localhost (`gateway/fake_server.rs`).
 - **Commits:** Conventional commits (`feat:`, `fix:`, `chore:`, `ci:`, `refactor:`, `docs:`). Release-please automates versioning and CHANGELOG.
 - **Docker:** Multi-stage build with cargo-chef for layer caching, distroless runtime image (`gcr.io/distroless/cc-debian12`).
 

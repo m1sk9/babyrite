@@ -19,8 +19,8 @@ use twilight_model::id::{
 
 /// Handles one gateway event.
 pub async fn handle(ctx: Arc<BotContext>, event: Event) {
-    // Every arm but `Ready`, `GatewayClose` and `MessageCreate` exists only to
-    // keep the caches from outliving the permissions they hold.
+    // Every arm but `Ready`, `Resumed`, `GatewayClose` and `MessageCreate`
+    // exists only to keep the caches from outliving the permissions they hold.
     // `check_visibility` decides whether a link may be expanded from the cached
     // permission overwrites and role permissions, so a cached channel or role
     // that Discord has since restricted keeps being treated as visible.
@@ -36,6 +36,7 @@ pub async fn handle(ctx: Arc<BotContext>, event: Event) {
                 "connected"
             );
         }
+        Event::Resumed => tracing::info!("reconnected; session resumed"),
         Event::ChannelCreate(channel) => on_channel_change(&channel).await,
         Event::ChannelUpdate(channel) => on_channel_change(&channel).await,
         Event::ChannelDelete(channel) => on_channel_change(&channel).await,
