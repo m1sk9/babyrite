@@ -74,9 +74,11 @@ async fn serve(
     reply: fn(u64, usize) -> Reply,
 ) -> io::Result<()> {
     accept_websocket(&mut stream).await?;
+    // Not Discord's 45 s: the first heartbeat comes at a random time within the
+    // interval, and one that is unread at a disconnect resets the connection.
     send(
         &mut stream,
-        &json!({"op": 10, "d": {"heartbeat_interval": 45_000}}),
+        &json!({"op": 10, "d": {"heartbeat_interval": 45_000_000}}),
     )
     .await?;
 

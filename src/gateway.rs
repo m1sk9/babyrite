@@ -408,7 +408,9 @@ mod tests {
     // The tests below run a real shard against a server on localhost. They use
     // real time, because the paused clock would skip ahead of the sockets.
 
-    const SHORT_STALL_TIMEOUT: Duration = Duration::from_secs(1);
+    // Not a divisor of the queue's 5 s interval: a replacement at the moment an
+    // IDENTIFY is allowed would send a second one or waste the permit.
+    const SHORT_STALL_TIMEOUT: Duration = Duration::from_millis(1500);
 
     fn gateway(server: &FakeServer, queue: InMemoryQueue) -> Gateway {
         let config = ConfigBuilder::new("token".into(), Intents::GUILDS)
@@ -480,7 +482,6 @@ mod tests {
 
     #[tokio::test]
     async fn replacements_do_not_identify_beyond_the_daily_limit() {
-        // Between two replacements, which happen about once a second.
         let refill = Duration::from_millis(4500);
         let server = FakeServer::start(|_, _| Reply::Ready).await;
         let mut gateway = gateway(&server, InMemoryQueue::new(1, 0, refill, 1000));
