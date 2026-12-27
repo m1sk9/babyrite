@@ -34,7 +34,7 @@ cargo build --release
 
 Once the build finishes, the binary is generated at `target/release/babyrite`.
 
-Check out a release tag with `git checkout`. The `main` branch may contain unreleased changes. See [Releases](https://github.com/m1sk9/babyrite/releases) for the list of tags.
+Check out a release tag with `git checkout`. The `main` branch may contain unreleased changes. See [Releases](https://github.com/m1sk9/babyrite/releases) for the list of tags. Tags from v0.4.0 to v2.1.0 start with `babyrite-` (e.g. `babyrite-v2.1.0`); later releases are tagged `vX.Y.Z`.
 
 ## Run it
 

@@ -34,7 +34,7 @@ cargo build --release
 
 ビルドが完了すると `target/release/babyrite` にバイナリが生成されます．
 
-`git checkout` ではリリースタグを指定してください．`main` ブランチは未リリースの変更を含むことがあります．タグの一覧は [Releases](https://github.com/m1sk9/babyrite/releases) で確認できます．
+`git checkout` ではリリースタグを指定してください．`main` ブランチは未リリースの変更を含むことがあります．タグの一覧は [Releases](https://github.com/m1sk9/babyrite/releases) で確認できます．v0.4.0 から v2.1.0 までのタグは `babyrite-v2.1.0` のように `babyrite-` で始まり，それより後のリリースは `vX.Y.Z` です．
 
 ## 起動する
 
