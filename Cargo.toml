@@ -32,7 +32,7 @@ twilight-util = { version = "0.18.0", features = ["builder"] }
 
 [dev-dependencies]
 serde_json = "1.0.151"
-tokio = { version = "1.37.0", features = ["test-util"] }
+tokio = { version = "1.37.0", features = ["io-util", "net", "test-util"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }

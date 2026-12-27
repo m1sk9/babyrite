@@ -19,6 +19,7 @@ mod utils;
 use crate::{
     config::{BabyriteConfig, EnvConfig, LogFormat},
     context::BotContext,
+    gateway::Gateway,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -92,18 +93,9 @@ async fn main() -> anyhow::Result<()> {
     let shard_config = ConfigBuilder::new(token, intents)
         .presence(presence)
         .build();
-    let mut shard = Shard::with_config(ShardId::ONE, shard_config);
+    let mut gateway = Gateway::new(Shard::with_config(ShardId::ONE, shard_config));
 
-    while let Some(item) = gateway::next_event(&mut shard, WANTED_EVENTS)
-        .await
-        .inspect_err(|stalled| {
-            tracing::error!(
-                state = ?stalled.state,
-                timeout = ?gateway::STALL_TIMEOUT,
-                "gateway connection stalled; exiting"
-            );
-        })?
-    {
+    while let Some(item) = gateway.next_event(WANTED_EVENTS).await {
         match item {
             Ok(event) => {
                 tokio::spawn(event::handle(Arc::clone(&ctx), event));
