@@ -122,9 +122,10 @@ struct Stalled {
 /// detects a dead connection from its heartbeats. Without one, every item,
 /// including a failed connection attempt, restarts the time limit.
 ///
-/// A shard that keeps losing its connection without a close frame yields no
-/// item, so it counts as stalled although it is still retrying. That is
-/// harmless: twilight does not back off between those attempts either.
+/// A shard whose connection keeps ending in a clean EOF without a close frame
+/// yields no item, so it counts as stalled although it is still retrying. That
+/// is harmless: twilight does not back off between those attempts either. A
+/// reset connection does yield an item.
 async fn next_event_or_stall(
     connection: &mut impl Connection,
     wanted: EventTypeFlags,
