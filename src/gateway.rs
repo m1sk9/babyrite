@@ -5,6 +5,7 @@
 //! start or resume. [`Gateway`] replaces a shard that is stuck in such a wait.
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod fake_server;
 
 use futures_util::Stream;
