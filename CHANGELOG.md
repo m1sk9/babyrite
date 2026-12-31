@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.1.1](https://github.com/m1sk9/babyrite/compare/babyrite-v2.1.0...babyrite-v2.1.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **gateway:** recover from stalled reconnects, and log resumed sessions ([#862](https://github.com/m1sk9/babyrite/issues/862)) ([a5fe2f1](https://github.com/m1sk9/babyrite/commit/a5fe2f19672a363286467144057f99e1f2e44ddf))
+
+
+### Miscellaneous
+
+* **deps:** update codecov/codecov-action action to v7.2.0 ([#871](https://github.com/m1sk9/babyrite/issues/871)) ([5091527](https://github.com/m1sk9/babyrite/commit/50915273b18cfe05061ae21336c1fee15dcdcc02))
+* **deps:** update dependency @biomejs/biome to v2.6.11 ([#856](https://github.com/m1sk9/babyrite/issues/856)) ([b0ea142](https://github.com/m1sk9/babyrite/commit/b0ea142d6970348ac6948dfe8d642db21adabffb))
+* **deps:** update dependency @biomejs/biome to v2.6.12 ([#868](https://github.com/m1sk9/babyrite/issues/868)) ([b5f01a7](https://github.com/m1sk9/babyrite/commit/b5f01a78969ac4d69329767788280a21df4a48c5))
+* **deps:** update dependency bun to v1.5.0 ([#861](https://github.com/m1sk9/babyrite/issues/861)) ([41fcef9](https://github.com/m1sk9/babyrite/commit/41fcef9dbde82164ecd8ada209fb816c3c3734a7))
+* **deps:** update dependency wrangler to v4.173.1 ([#853](https://github.com/m1sk9/babyrite/issues/853)) ([d07ba4c](https://github.com/m1sk9/babyrite/commit/d07ba4caf6de5cf42e97cb3a458e95abd4f03090))
+* **deps:** update dependency wrangler to v4.174.0 ([#857](https://github.com/m1sk9/babyrite/issues/857)) ([0a41f7f](https://github.com/m1sk9/babyrite/commit/0a41f7f6cb13a93c7feb78f1d77b45f8dbee670f))
+* **deps:** update dependency wrangler to v4.175.0 ([#858](https://github.com/m1sk9/babyrite/issues/858)) ([b3af07f](https://github.com/m1sk9/babyrite/commit/b3af07f9a35873d1af9626b2edc738210e52acc0))
+* **deps:** update dependency wrangler to v4.176.0 ([#860](https://github.com/m1sk9/babyrite/issues/860)) ([d1c9f2b](https://github.com/m1sk9/babyrite/commit/d1c9f2b147d0a338df725aee455e351086ef4dee))
+* **deps:** update dependency wrangler to v4.176.1 ([#865](https://github.com/m1sk9/babyrite/issues/865)) ([710a849](https://github.com/m1sk9/babyrite/commit/710a84947947317621aab7be0a4a7f43411f529a))
+* **deps:** update dependency wrangler to v4.176.2 ([#866](https://github.com/m1sk9/babyrite/issues/866)) ([05d53b1](https://github.com/m1sk9/babyrite/commit/05d53b193a3534751f9e19a0aca7efeee8be8050))
+* **deps:** update dependency wrangler to v4.177.0 ([#867](https://github.com/m1sk9/babyrite/issues/867)) ([33017d1](https://github.com/m1sk9/babyrite/commit/33017d14e6349dd7a311f3ae09c63184f3814528))
+* **deps:** update rust crate thiserror to v2.0.23 ([#869](https://github.com/m1sk9/babyrite/issues/869)) ([c711bbe](https://github.com/m1sk9/babyrite/commit/c711bbe1d32aa3e4d171ce58f920af0e7c812425))
+* **deps:** update rust crate thiserror to v2.0.24 ([#870](https://github.com/m1sk9/babyrite/issues/870)) ([6dea090](https://github.com/m1sk9/babyrite/commit/6dea0904e48e8ed0cf7bf06e3030229e665a60ca))
+* **deps:** update rust crate tokio to v1.54.2 ([#855](https://github.com/m1sk9/babyrite/issues/855)) ([fc64fd6](https://github.com/m1sk9/babyrite/commit/fc64fd6d10c74f37039da2a3308b9bf7007b3eef))
+* **deps:** update rust crate tokio to v1.55.0 ([#864](https://github.com/m1sk9/babyrite/issues/864)) ([8ef4a04](https://github.com/m1sk9/babyrite/commit/8ef4a046a83607ed0f7f0f7bb6951eab32a14ae2))
+* remove CODEOWNERS ([#859](https://github.com/m1sk9/babyrite/issues/859)) ([3ca54e2](https://github.com/m1sk9/babyrite/commit/3ca54e283798d50ef5a84a13fc1510526467340e))
+
 ## [2.1.0](https://github.com/m1sk9/babyrite/compare/babyrite-v2.0.10...babyrite-v2.1.0) (2026-12-16)
 
 
